@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>تطبيق شيعة - النسخة المستقرة</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+
+    <style>
+        :root { --main: #4ade80; --bg: #0f172a; --card: #1e293b; }
+        body { background: var(--bg); color: white; font-family: sans-serif; margin: 0; padding: 10px; }
+        
+        /* شريط الحالة - يخبرك بالضبط ماذا يحدث */
+        #status-bar { background: var(--card); padding: 12px; border-radius: 15px; margin-bottom: 10px; border: 1px solid var(--main); text-align: center; font-size: 14px; }
+        
+        /* التبويبات - تعمل باللمس فوراً */
+        .tabs { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 10px; }
+        .tab-btn { background: var(--card); color: white; border: none; padding: 12px 20px; border-radius: 50px; cursor: pointer; white-space: nowrap; flex: 1; }
+        .tab-btn.active { background: var(--main); color: black; font-weight: bold; }
+
+        .panel { display: none; padding: 10px 0; }
+        .panel.active { display: block; }
+
+        /* شاشة الدردشة */
+        #chat-box { height: 300px; overflow-y: auto; background: rgba(0,0,0,0.3); border-radius: 20px; padding: 15px; margin-bottom: 10px; }
+        input { width: 75%; padding: 12px; border-radius: 15px; border: none; background: var(--card); color: white; }
+        button.send-btn { background: var(--main); border: none; padding: 12px 15px; border-radius: 15px; font-weight: bold; width: 20%; }
+
+        /* منطقة الرسم */
+        canvas { background: white; border-radius: 20px; width: 100%; touch-action: none; display: block; }
+        
+        /* الأخبار */
+        .news-item { background: var(--card); padding: 15px; border-radius: 15px; margin-bottom: 10px; border-right: 4px solid var(--main); }
+    </style>
+</head>
+<body>
+
+    <div id="status-bar">🚀 التطبيق جاهز.. جاري ربط البيانات...</div>
+
+    <div class="tabs">
+        <button class="tab-btn active" onclick="tab('chat')">💬 دردشة</button>
+        <button class="tab-btn" onclick="tab('draw')">🎨 رسم</button>
+        <button class="tab-btn" onclick="tab('voice')">📞 مكالمة</button>
+        <button class="tab-btn" onclick="tab('news')">📰 أخبار</button>
+    </div>
+
+    <div id="chat" class="panel active">
+        <div id="chat-box"></div>
+        <div style="display:flex; justify-content: space-between;">
+            <input type="text" id="mIn" placeholder="اكتب هنا...">
+            <button class="send-btn" onclick="doChat()">ارسل</button>
+        </div>
+    </div>
+
+    <div id="draw" class="panel">
+        <canvas id="c" width="400" height="400"></canvas>
+        <button onclick="clearC()" style="width:100%; margin-top:10px; background:red; color:white; border:none; padding:10px; border-radius:10px;">مسح اللوحة</button>
+    </div>
+
+    <div id="voice" class="panel">
+        <div style="text-align:center; padding:30px; background:var(--card); border-radius:20px;">
+            <h3>مكالمة جماعية</h3>
+            <button onclick="startVoice()" style="background:var(--main); padding:15px 30px; border:none; border-radius:50px; font-weight:bold;">🎤 تشغيل المايك</button>
+        </div>
+    </div>
+
+    <div id="news" class="panel">
+        <input type="text" id="nIn" placeholder="اكتب خبراً..." style="width:100%; margin-bottom:10px;">
+        <button onclick="doNews()" style="width:100%; background:var(--main); padding:10px; border:none; border-radius:10px; color:black;">نشر الخبر</button>
+        <div id="news-list" style="margin-top:20px;"></div>
+    </div>
+
+<script type="module">
+    import { joinRoom } from 'https://cdn.jsdelivr.net/npm/trystero@0.21.0/firebase.js';
+
+    // 1. نظام التبويبات الفوري (يعمل دائماً)
+    window.tab = (id) => {
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        event.target.classList.add('active');
+    };
+
+    // 2. إعداد Firebase - الرابط مأخوذ من صورتك بدقة
+    const fbConfig = { databaseURL: "https://shia-3eaef-default-rtdb.firebaseio.com/" };
+    
+    try {
+        firebase.initializeApp(fbConfig);
+        const db = firebase.database();
+        const room = joinRoom({appId: 'shia-app-final-v2'}, 'global');
+        
+        const [sendC, getC] = room.makeAction('chat');
+        const [sendD, getD] = room.makeAction('draw');
+
+        document.getElementById('status-bar').innerText = "🟢 متصل الآن بـ Firebase";
+
+        // 3. الدردشة
+        window.doChat = () => {
+            const val = document.getElementById('mIn').value;
+            if(!val) return;
+            sendC(val);
+            addMsg("أنا: " + val);
+            document.getElementById('mIn').value = '';
+        };
+        getC(data => addMsg("صديق: " + data));
+
+        function addMsg(t) {
+            const d = document.createElement('div');
+            d.innerText = t; d.style.padding = "5px";
+            document.getElementById('chat-box').appendChild(d);
+            document.getElementById('chat-box').scrollTop = 9999;
+        }
+
+        // 4. الرسم
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+        let draw = false;
+
+        canvas.onmousedown = canvas.ontouchstart = () => draw = true;
+        window.onmouseup = window.ontouchend = () => { draw = false; ctx.beginPath(); };
+        canvas.onmousemove = canvas.ontouchmove = (e) => {
+            if(!draw) return;
+            const r = canvas.getBoundingClientRect();
+            const x = (e.clientX || (e.touches && e.touches[0].clientX)) - r.left;
+            const y = (e.clientY || (e.touches && e.touches[0].clientY)) - r.top;
+            ctx.lineWidth = 3; ctx.strokeStyle = "red"; ctx.lineTo(x, y); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x, y);
+            sendD({x, y});
+        };
+        getD(p => { ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(p.x, p.y); });
+        window.clearC = () => ctx.clearRect(0,0,400,400);
+
+        // 5. الأخبار
+        window.doNews = () => {
+            const v = document.getElementById('nIn').value;
+            if(v) db.ref('news').push({t: v});
+            document.getElementById('nIn').value = '';
+        };
+        db.ref('news').on('child_added', s => {
+            const item = document.createElement('div');
+            item.className = 'news-item';
+            item.innerText = s.val().t;
+            document.getElementById('news-list').prepend(item);
+        });
+
+        // 6. الصوت
+        window.startVoice = async () => {
+            try {
+                const s = await navigator.mediaDevices.getUserMedia({audio: true});
+                room.addStream(s);
+                alert("تم تفعيل المايك!");
+            } catch(e) { alert("خطأ: يرجى تفعيل المايك من إعدادات المتصفح"); }
+        };
+        room.onStream(s => { const a = new Audio(); a.srcObject = s; a.play(); });
+
+    } catch (err) {
+        document.getElementById('status-bar').innerText = "🔴 فشل الاتصال.. تأكد من الرابط";
+    }
+</script>
+</body>
+</html>
